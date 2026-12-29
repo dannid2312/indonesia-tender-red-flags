@@ -3,6 +3,8 @@
 A tool that checks **1.08 million Indonesian government contracts (2014 to 2024)** for five warning signs and explains why
 each one was flagged, so that reviewers know where to look first.
 
+**[Open the live app](https://indonesia-tender-red-flags-unxst634zxhbv6qdpylgbu.streamlit.app/)**
+
 ![The app, showing how often each flag appears and how it changes over time](docs/app.png)
 
 > A red flag is a reason to ask questions, not evidence of wrongdoing. Supplier names are hidden in the app and its data.
