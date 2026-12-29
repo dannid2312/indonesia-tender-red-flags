@@ -16,7 +16,7 @@ These figures use the data collected on 3 August 2026.
 - **About 1 in 100 contracts has two or more flags.** That turns 1.08 million contracts into a list of 10,919 to check.
 - **13% of contracts were priced at 99.5% or more of the government's own estimate.** The share rose from 12% in 2021 to 17%
   in 2023, but that rise may not be real, because many recent records are incomplete (see [Limits](#limits)).
-- **Pricing habits last.** Departments with unusual prices in 2014 to 2018 usually had them again from 2019 onwards
+- **Pricing habits last.** Departments with unusual prices in 2014 to 2018 tended to have them again from 2019 onwards
   (correlation 0.54 to 0.59, against about 0 when the flags are shuffled at random).
 - **One flag is weaker than it looks.** "One supplier dominates" scores 0.70, but random flags also score 0.41, because it is
   so rare.
