@@ -41,7 +41,8 @@ class Departments:
         flag = np.asarray(flag, dtype=float)
         normal = np.bincount(self.cell, flag) / np.bincount(self.cell)
         extra = (self._sum(flag) - self._sum(normal[self.cell]))[self.kept] / self.size[self.kept]
-        return pd.Series(extra[:, 0]).corr(pd.Series(extra[:, 1]), method="spearman")
+        ranks = pd.DataFrame(extra).rank()
+        return ranks[0].corr(ranks[1])
 
     def repeats(self, flag):
         """Return departments with the flag early, how many repeated, and the rate for the rest."""
