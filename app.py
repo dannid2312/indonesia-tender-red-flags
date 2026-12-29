@@ -353,5 +353,6 @@ with method:
         "[ODbL licence](https://opendatacommons.org/licenses/odbl/1-0/). Supplier names are "
         "replaced with codes, and contracts won by private individuals are left out. Contracts "
         "from Indonesia's Corruption Eradication Commission (KPK) are also left out, because the "
-        "author has worked there. This is a personal project and does not represent KPK."
+        "author works there and is currently on study leave. This is a personal project and does "
+        "not represent KPK."
     )

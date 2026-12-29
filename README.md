@@ -87,4 +87,5 @@ Registry](https://data.open-contracting.org/en/publication/101), under the [Open
 the same licence.
 
 Contracts won by private individuals are left out. So are 334 contracts from Indonesia's Corruption Eradication Commission
-(KPK), because I have worked there. This is a personal project, uses only public data, and does not represent KPK.
+(KPK), because I work there and am currently on study leave. This is a personal project, uses only public data, and does
+not represent KPK.

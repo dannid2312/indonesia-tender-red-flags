@@ -23,7 +23,7 @@ CATEGORIES = {
 # These winners are private people, so they are left out completely.
 INDIVIDUALS = {"Jasa Konsultansi Perorangan", "Jasa Konsultansi Perorangan Konstruksi"}
 
-# Left out because of a conflict of interest: the author has worked there.
+# Left out because of a conflict of interest: the author works there.
 EXCLUDED_BUYERS = {"Komisi Pemberantasan Korupsi"}
 
 NEAR_ESTIMATE = 0.995  # award is at least 99.5% of the estimate
