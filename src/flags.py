@@ -66,6 +66,7 @@ def clean(raw):
     steps["Usable prices"] = len(data)
     days = (data["awarded"] - data["published"]).dt.days
     data = data.assign(days_to_award=days)[days.between(0, 365)]
+    data = data[data["awarded"] <= pd.Timestamp.today()]
     steps["Usable dates"] = len(data)
 
     data = data.assign(

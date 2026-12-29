@@ -1,6 +1,21 @@
 [theme]
 base = "light"
-primaryColor = "#257de0"
+primaryColor = "#1b64be"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f6f9"
+textColor = "#191919"
+borderColor = "#dfe3e8"
+baseRadius = "6px"
+showWidgetBorder = true
+headingFontWeights = [700, 600, 600]
+headingFontSizes = ["2.1rem", "1.35rem", "1.1rem"]
+
+[theme.sidebar]
+backgroundColor = "#f4f6f9"
+secondaryBackgroundColor = "#ffffff"
+
+[client]
+toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false

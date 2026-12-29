@@ -1,26 +1,32 @@
 """Explore Indonesian government tenders that look unusual."""
 
+import json
+from datetime import date
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-DATA = Path(__file__).parent / "app_data"
-BLUE = "#257de0"
-FLAGS = {
-    "near_estimate": "Price almost equal to the estimate",
-    "low_price": "Price far below the estimate",
-    "fast_award": "Awarded unusually fast",
-    "dominant_supplier": "One supplier dominates",
-    "award_cluster": "Several awards to one supplier at once",
-}
+from src.download import published_version
+from src.flags import FLAGS
 
-st.set_page_config(page_title="Indonesian tender red flags", page_icon="🔎", layout="wide")
+DATA = Path(__file__).parent / "app_data"
+REPO = "https://github.com/dannid2312/indonesia-tender-red-flags"
+BLUE, GREY, INK = "#257de0", "#9aa3ad", "#191919"
+MIN_YEAR_CONTRACTS = 10_000  # years with fewer in the whole data are left off the trend chart
+
+st.set_page_config(page_title="Indonesian Tender Red Flags", page_icon=":material/flag:",
+                   layout="wide")  # fmt: skip
+st.html(
+    "<style>.block-container {padding-top: 2.5rem; max-width: 1240px;}"
+    "[data-testid='stMetricValue'] {font-size: 1.6rem; font-weight: 600;}</style>"
+)
 
 
 @st.cache_data
-def load():
+def load(version):
+    """Load the app's files. A new version of source.json clears the cached copy."""
     return (
         pd.read_parquet(DATA / "contracts.parquet"),
         pd.read_parquet(DATA / "summary.parquet"),
@@ -28,12 +34,36 @@ def load():
     )
 
 
+@st.cache_data(ttl="12h", show_spinner=False)
+def newer_data_exists(files):
+    """Ask the source whether it has newer data. Returns None if it cannot be reached."""
+    newest = max(files)
+    try:
+        if published_version(newest, timeout=5) != files[newest]:
+            return True
+        return any(
+            published_version(year, timeout=5)
+            for year in range(int(newest) + 1, date.today().year + 1)
+        )
+    except OSError:
+        return None
+
+
 def rupiah(amount):
-    if amount >= 1e12:
-        return f"Rp{amount / 1e12:,.1f} trillion"
-    if amount >= 1e9:
-        return f"Rp{amount / 1e9:,.1f} billion"
+    for size, name in ((1e12, "trillion"), (1e9, "billion")):
+        if amount >= size:
+            return f"Rp{amount / size:,.{0 if amount >= 100 * size else 1}f} {name}"
     return f"Rp{amount / 1e6:,.0f} million"
+
+
+def day(text):
+    value = date.fromisoformat(text)
+    return f"{value.day} {value:%B %Y}"
+
+
+def incomplete_years(shares):
+    """Describe the years where many tenders have no winner recorded."""
+    return ", ".join(f"{share:.0%} in {year}" for year, share in shares.items() if share > 0.05)
 
 
 def reasons(row):
@@ -52,7 +82,7 @@ def reasons(row):
     if row.fast_award:
         found.append(
             f"The winner was chosen **{row.days_to_award} days** after the tender was published, "
-            f"among the fastest 2% for {row.category.lower()} in {row.year}."
+            f"among the fastest 2% for this type of purchase in {row.year}."
         )
     if row.dominant_supplier:
         found.append(
@@ -67,24 +97,32 @@ def reasons(row):
     return found
 
 
-contracts, summary, persistence = load()
-
-st.title("Red flags in Indonesian government tenders")
-st.markdown(
-    "Which public contracts deserve a second look? This tool checks tenders from **2014 to 2023** "
-    "for five warning signs and explains every result."
-)
-st.info(
-    "A red flag is a reason to ask questions, **not evidence of wrongdoing**. Most flagged "
-    "contracts will have an ordinary explanation. Supplier names are hidden for this reason.",
-    icon="ℹ️",
-)
-
-one, two, three = st.columns(3)
+source_text = (DATA / "source.json").read_text()
+source = json.loads(source_text)
+contracts, summary, persistence = load(source_text)
 first, last = int(summary.year.min()), int(summary.year.max())
-years = one.slider("Year awarded", first, last, (first, last))
-category = two.selectbox("Type of purchase", ["All", *sorted(summary.category.unique())])
-level = three.selectbox("Level of government", ["All", *sorted(summary.level.unique())])
+
+with st.sidebar:
+    st.header("Filters")
+    years = st.slider("Year awarded", first, last, (first, last))
+    category = st.selectbox("Type of purchase", ["All", *sorted(summary.category.unique())])
+    level = st.selectbox("Level of government", ["All", *sorted(summary.level.unique())])
+    st.divider()
+    st.subheader("Data")
+    newer = newer_data_exists(source["files"])
+    if newer:
+        st.badge("Newer data available", icon=":material/update:", color="orange")
+    elif newer is None:
+        st.badge("Could not check for updates", icon=":material/cloud_off:", color="gray")
+    else:
+        st.badge("Latest published data", icon=":material/check:", color="green")
+    st.caption(
+        f"Collected {day(source['collected'])}  \nLatest contract {day(source['latest_award'])}"
+    )
+    st.caption(
+        "Source: [Indonesia Corruption Watch, OCP Data Registry]"
+        f"(https://data.open-contracting.org/en/publication/101)  \n[Code on GitHub]({REPO})"
+    )
 
 
 def apply_filters(frame):
@@ -96,26 +134,40 @@ def apply_filters(frame):
     return frame
 
 
+st.title("Red flags in Indonesian government tenders")
+st.markdown(
+    "Which public contracts deserve a second look? Every contract is checked for five warning "
+    "signs, and every result is explained."
+)
+
 totals, shown = apply_filters(summary), apply_filters(contracts)
 if totals.empty:
     st.warning("No contracts match these filters.")
     st.stop()
 
 count = int(totals.contracts.sum())
-a, b, c = st.columns(3)
-a.metric("Contracts checked", f"{count:,}")
-b.metric("Total value", rupiah(totals.value.sum()))
-c.metric("With two or more flags", f"{len(shown):,}", f"{len(shown) / count:.1%} of contracts",
-         delta_color="off", delta_arrow="off")  # fmt: skip
+a, b, c, d = st.columns(4)
+a.metric("Contracts checked", f"{count:,}", border=True)
+b.metric("Total value", rupiah(totals.value.sum()), border=True)
+c.metric("With two or more flags", f"{len(shown):,}", border=True)
+d.metric("Share of contracts", f"{len(shown) / count:.1%}", border=True)
+st.caption(
+    "**A red flag is a reason to ask questions, not evidence of wrongdoing.** Many flagged "
+    "contracts will have an ordinary explanation, so supplier names are replaced with codes."
+)
 
 browse, patterns, trust, method = st.tabs(
-    ["Contracts to check", "Patterns", "Do the flags work?", "How it works"]
+    ["Contracts to check", "Patterns", "Do the flags work?", "Method and limits"]
 )
 
 with browse:
-    left, right = st.columns([2, 1])
-    search = left.text_input("Search by title, buyer or department")
-    wanted = right.multiselect("Must have these flags", list(FLAGS), format_func=FLAGS.get)
+    left, right = st.columns([3, 2])
+    search = left.text_input(
+        "Search", placeholder="Contract title, buyer or department", icon=":material/search:"
+    )
+    wanted = right.multiselect(
+        "Must have these flags", list(FLAGS), format_func=FLAGS.get, placeholder="Any"
+    )
     table = shown
     if search:
         text = table.title + " " + table.buyer + " " + table.unit
@@ -123,44 +175,54 @@ with browse:
     for flag in wanted:
         table = table[table[flag]]
     if table.empty:
-        st.write("No contracts match. Try removing a filter.")
+        st.info("No contracts match. Try removing a filter.")
     else:
-        st.caption(f"{len(table):,} contracts, most flags first. Select a row to see why.")
         table = table.reset_index(drop=True)
-        view = table.assign(
-            award=table.award / 1e6, price=table.price_ratio * 100, awarded=table.awarded.dt.date
-        )[["flag_count", "title", "buyer", "unit", "award", "price", "awarded"]]
+        limit = " The first 1,000 are shown." if len(table) > 1000 else ""
+        st.caption(f"{len(table):,} contracts, most flags first.{limit} Select a row to see why.")
+        view = table.head(1000).assign(
+            award=lambda t: t.award / 1e6,
+            price=lambda t: t.price_ratio * 100,
+            awarded=lambda t: t.awarded.dt.date,
+        )[["flag_count", "title", "buyer", "award", "price", "awarded"]]
         event = st.dataframe(
-            view.head(1000),
+            view,
             hide_index=True,
             width="stretch",
             height=360,
             on_select="rerun",
             selection_mode="single-row",
             column_config={
-                "flag_count": st.column_config.NumberColumn("Flags", width="small"),
-                "title": st.column_config.TextColumn("Contract", width=300),
-                "buyer": st.column_config.TextColumn("Buyer", width=210),
-                "unit": st.column_config.TextColumn("Department", width=165),
+                "flag_count": st.column_config.NumberColumn("Flags", width=60),
+                "title": st.column_config.TextColumn("Contract", width=310),
+                "buyer": st.column_config.TextColumn("Buyer", width=220),
                 "award": st.column_config.NumberColumn("Price (Rp million)", format="localized",
-                                                       step=1),  # fmt: skip
-                "price": st.column_config.NumberColumn("% of estimate", format="%.1f%%"),
-                "awarded": "Awarded",
+                                                       step=1, width=130),  # fmt: skip
+                "price": st.column_config.NumberColumn("% of estimate", format="%.1f%%",
+                                                       width=105),  # fmt: skip
+                "awarded": st.column_config.DateColumn("Awarded", format="D MMM YYYY", width=105),
             },
         )
-        if len(table) > 1000:
-            st.caption("Showing the first 1,000. Use the filters to narrow the list.")
-        picked = event.selection.rows if event else []
-        row = table.iloc[picked[0] if picked else 0]
-        with st.container(border=True):
-            st.subheader(row.title)
-            st.caption(f"{row.buyer} · {row.unit} · {row.supplier} · Tender ID {row.tender_id}")
-            x, y, z = st.columns(3)
-            x.metric("Estimate", rupiah(row.estimate))
-            y.metric("Price", rupiah(row.award))
-            z.metric("Published to awarded", f"{row.days_to_award} days")
-            st.markdown("**Why it was flagged**")
-            st.markdown("\n".join(f"- {reason}" for reason in reasons(row)))
+        st.download_button(
+            "Download this list (CSV)",
+            data=lambda: table.to_csv(index=False).encode("utf-8-sig"),
+            file_name="flagged_contracts.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            on_click="ignore",
+        )
+        picked = [index for index in event.selection.rows if index < len(table)]
+        if picked:
+            row = table.iloc[picked[0]]
+            with st.container(border=True):
+                st.subheader(row.title)
+                st.caption(f"{row.buyer} · {row.unit} · {row.supplier} · Tender ID {row.tender_id}")
+                x, y, z = st.columns(3)
+                x.metric("Estimate", rupiah(row.estimate))
+                y.metric("Price", rupiah(row.award))
+                z.metric("Published to awarded", f"{row.days_to_award} days")
+                st.markdown("**Why it was flagged**")
+                st.markdown("\n".join(f"- {reason}" for reason in reasons(row)))
 
 with patterns:
     rates = pd.DataFrame(
@@ -169,12 +231,13 @@ with patterns:
     st.subheader("How often each flag appears")
     base = alt.Chart(rates).encode(
         x=alt.X("rate:Q", axis=None),
-        y=alt.Y("flag:N", sort="-x", title=None, axis=alt.Axis(labelLimit=300, ticks=False)),
+        y=alt.Y("flag:N", sort="-x", title=None,
+                axis=alt.Axis(labelLimit=300, ticks=False, domain=False)),
         tooltip=[alt.Tooltip("flag:N", title="Flag"),
                  alt.Tooltip("rate:Q", title="Share of contracts", format=".2%")],
     )  # fmt: skip
     bars = base.mark_bar(color=BLUE, size=18, cornerRadiusEnd=4)
-    labels = base.mark_text(align="left", dx=6, color="#191919").encode(
+    labels = base.mark_text(align="left", dx=6, color=INK).encode(
         text=alt.Text("rate:Q", format=".1%")
     )
     st.altair_chart((bars + labels).properties(height=210), width="stretch")
@@ -182,42 +245,67 @@ with patterns:
     st.subheader("How one flag changes over time")
     chosen = st.selectbox("Flag", list(FLAGS), format_func=FLAGS.get)
     yearly = totals.groupby("year", as_index=False)[["contracts", chosen]].sum()
+    whole_years = summary.groupby("year").contracts.sum()
+    yearly = yearly[yearly.year.map(whole_years) >= MIN_YEAR_CONTRACTS]
     yearly["rate"] = yearly[chosen] / yearly.contracts
-    line = alt.Chart(yearly).encode(
-        x=alt.X("year:O", title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("rate:Q", title="Share of contracts", axis=alt.Axis(format=".1%", tickCount=4),
-                scale=alt.Scale(zero=True)),
-        tooltip=[alt.Tooltip("year:O", title="Year"),
-                 alt.Tooltip("rate:Q", title="Share flagged", format=".2%"),
-                 alt.Tooltip("contracts:Q", title="Contracts", format=",")],
-    )  # fmt: skip
-    if years[1] >= 2020:
-        st.caption(
-            "Many records from 2020 onwards are incomplete, so changes in those years may not be real."
+    if yearly.empty:
+        st.info("The years you chose have too few contracts to show a trend.")
+    else:
+        line = alt.Chart(yearly).encode(
+            x=alt.X("year:O", title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("rate:Q", title="Share of contracts", scale=alt.Scale(zero=True),
+                    axis=alt.Axis(format=".1%", tickCount=4)),
+            tooltip=[alt.Tooltip("year:O", title="Year"),
+                     alt.Tooltip("rate:Q", title="Share flagged", format=".2%"),
+                     alt.Tooltip("contracts:Q", title="Contracts", format=",")],
+        )  # fmt: skip
+        st.altair_chart(
+            line.mark_line(
+                color=BLUE, strokeWidth=2, point=alt.OverlayMarkDef(size=70, color=BLUE)
+            ).properties(height=260),
+            width="stretch",
         )
-    st.altair_chart(
-        line.mark_line(color=BLUE, strokeWidth=2, point=alt.OverlayMarkDef(size=70, color=BLUE))
-        .properties(height=260),
-        width="stretch",
-    )  # fmt: skip
+        st.caption(
+            "Recent years are incomplete, so changes from 2020 onwards may not be real. "
+            f"Years with fewer than {MIN_YEAR_CONTRACTS:,} contracts in the data are left out."
+        )
 
 with trust:
     st.subheader("Real patterns, or just noise?")
     st.markdown(
         "If the flags were random, a department with many in 2014 to 2018 would be no more likely "
-        f"to have many in 2019 to 2023. I compared {persistence.departments.max():,} departments across the two periods, "
-        "allowing for what they buy and when. A score of 0 means no link and 1 means a "
-        "perfect link."
+        f"to have many from 2019 onwards. I compared {persistence.departments.max():,} "
+        "departments across the two periods, allowing for what they buy and when. A score of 0 "
+        "means no link and 1 means a perfect link."
     )
-    st.dataframe(
-        persistence[["flag", "score", "random"]],
-        hide_index=True,
-        column_config={
-            "flag": "Flag",
-            "score": st.column_config.NumberColumn("Score", format="%.2f"),
-            "random": st.column_config.NumberColumn("Score if flags were random", format="%.2f"),
-        },
-    )
+    scores = persistence.melt("flag", ["score", "random"], "kind", "value")
+    scores["kind"] = scores.kind.map({"score": "Real flags", "random": "Random flags"})
+    order = persistence.sort_values("score", ascending=False).flag.tolist()
+    axis = alt.Y("flag:N", sort=order, title=None,
+                 axis=alt.Axis(labelLimit=300, ticks=False, domain=False))  # fmt: skip
+    gap = alt.Chart(persistence).mark_rule(color="#d5dae0", strokeWidth=3).encode(
+        x="random:Q", x2="score:Q", y=axis
+    )  # fmt: skip
+    dots = alt.Chart(scores).mark_circle(size=150, opacity=1).encode(
+        x=alt.X("value:Q", title="Score", axis=alt.Axis(tickCount=5, format=".1f")),
+        y=axis,
+        color=alt.Color("kind:N", title=None, legend=alt.Legend(orient="top"),
+                        scale=alt.Scale(domain=["Real flags", "Random flags"],
+                                        range=[BLUE, GREY])),
+        tooltip=[alt.Tooltip("flag:N", title="Flag"), alt.Tooltip("kind:N", title="Type"),
+                 alt.Tooltip("value:Q", title="Score", format=".2f")],
+    )  # fmt: skip
+    st.altair_chart((gap + dots).properties(height=270), width="stretch")
+    with st.expander("Show the numbers"):
+        st.dataframe(
+            persistence[["flag", "score", "random"]],
+            hide_index=True,
+            column_config={
+                "flag": "Flag",
+                "score": st.column_config.NumberColumn("Real flags", format="%.2f"),
+                "random": st.column_config.NumberColumn("Random flags", format="%.2f"),
+            },
+        )
     dominant = persistence.set_index("flag").random["One supplier dominates"]
     st.markdown(
         "- **The two price flags are the most reliable.** Departments keep the same pricing "
@@ -241,10 +329,16 @@ with method:
         "| Several awards to one supplier at once | At least 4 contracts from one department "
         "within 14 days |\n"
     )
+    st.subheader("How current the data is")
+    st.markdown(
+        "Indonesia has no open real-time feed of tender results. This tool uses the newest open "
+        f"copy, collected on {day(source['collected'])}, and checks for a newer one. That copy "
+        "has few contracts after 2023."
+    )
     st.subheader("What it cannot see")
     st.markdown(
-        "- Tenders with no winner recorded: about 10% from 2020 and 45% from 2021 to 2023. "
-        "Be careful when comparing these years with earlier ones.\n"
+        "- Tenders with no winner recorded, which could not be checked: "
+        f"{incomplete_years(source['no_winner'])}.\n"
         "- How many companies bid, or how the winner was chosen. The data does not include it.\n"
         "- What happened after the award, such as price increases or unfinished work.\n"
         "- Direct purchases and e-catalogue orders that never went to tender.\n"

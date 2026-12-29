@@ -1,10 +1,13 @@
 """Make the small files the app uses. Supplier names are replaced with codes."""
 
+import json
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from download import VERSIONS
 from flags import FLAGS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +20,22 @@ LEVELS = {
     "LEMBAGA": "National agency",
 }
 MIN_FLAGS = 2
+
+
+def save_source(data):
+    """Record which data the app was built from, so it can tell when newer data is out."""
+    tenders = pd.read_parquet(ROOT / "data" / "tenders.parquet", columns=["file_year", "award"])
+    no_winner = tenders["award"].isna().groupby(tenders["file_year"]).mean()
+    versions = json.loads(VERSIONS.read_text())
+    collected = max(parsedate_to_datetime(version["modified"]) for version in versions.values())
+    source = {
+        "collected": collected.date().isoformat(),
+        "latest_award": data["awarded"].max().date().isoformat(),
+        "contracts": len(data),
+        "no_winner": {str(year): round(share, 3) for year, share in no_winner.items()},
+        "files": versions,
+    }
+    (APP / "source.json").write_text(json.dumps(source, indent=1) + "\n")
 
 
 def main():
@@ -50,6 +69,7 @@ def main():
     ]  # fmt: skip
     flagged = flagged[keep].sort_values(["flag_count", "award"], ascending=False)
     flagged.to_parquet(APP / "contracts.parquet", index=False)
+    save_source(data)
     print(f"Saved {len(flagged):,} contracts with {MIN_FLAGS}+ flags, out of {len(data):,}")
 
 
