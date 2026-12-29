@@ -1,9 +1,15 @@
 # Red flags in Indonesian government tenders
 
+[![Tests](https://github.com/dannid2312/indonesia-tender-red-flags/actions/workflows/tests.yml/badge.svg)](https://github.com/dannid2312/indonesia-tender-red-flags/actions/workflows/tests.yml)
+[![Update data](https://github.com/dannid2312/indonesia-tender-red-flags/actions/workflows/update.yml/badge.svg)](https://github.com/dannid2312/indonesia-tender-red-flags/actions/workflows/update.yml)
+
+[Baca dalam Bahasa Indonesia](README.id.md)
+
 A tool that checks **1.08 million Indonesian government contracts (2014 to 2024)** for five warning signs and explains why
 each one was flagged, so that reviewers know where to look first.
 
-**[Open the live app](https://indonesia-tender-red-flags-unxst634zxhbv6qdpylgbu.streamlit.app/)**
+**[Open the live app](https://indonesia-tender-red-flags-unxst634zxhbv6qdpylgbu.streamlit.app/)** · **[Read the case
+study](https://dannid2312.github.io/projects/tender-red-flags.html)**
 
 ![The app, showing how often each flag appears and how it changes over time](docs/app.png)
 
@@ -16,10 +22,10 @@ These figures use the data collected on 3 August 2026.
 - **About 1 in 100 contracts has two or more flags.** That turns 1.08 million contracts into a list of 10,919 to check.
 - **13% of contracts were priced at 99.5% or more of the government's own estimate.** The share rose from 12% in 2021 to 17%
   in 2023, but that rise may not be real, because many recent records are incomplete (see [Limits](#limits)).
-- **Pricing habits last.** Departments with unusual prices in 2014 to 2018 tended to have them again from 2019 onwards
-  (correlation 0.54 to 0.59, against about 0 when the flags are shuffled at random).
-- **One flag is weaker than it looks.** "One supplier dominates" scores 0.70, but random flags also score 0.41, because it is
-  so rare.
+- **Unusual habits last.** Departments with unusual prices in 2014 to 2018 tended to have them again from 2019 onwards
+  (correlation 0.54 to 0.59, against 0.00 for random flags).
+- **Domination by one supplier is rare but repeats.** Of 19 departments that had it by 2018, 10 had it again later. Only 1%
+  of the others did.
 
 These are lasting habits, not proof of corruption. Testing that would need audit or court results.
 
@@ -33,7 +39,25 @@ These are lasting habits, not proof of corruption. Testing that would need audit
 | Awarded unusually fast | Fastest 2% for the same type of purchase and year | 1.2% |
 | One supplier dominates | Over half of a department's yearly spending, and at least 4 of 8 or more contracts | 0.1% |
 
-The limits are my own choices and are easy to change at the top of `src/flags.py`.
+## Do the flags mean anything?
+
+With no audit results to check against, I tested whether each flag finds lasting habits or just noise. I compared 1,891
+departments before and after 2019, then repeated it with the flags shuffled at random 50 times.
+
+| Flag | Score | Random score (highest of 50) | Had it by 2018, and again later | Other departments |
+|---|---|---|---|---|
+| Price far below the estimate | **0.59** | 0.00 (0.04) | 81% | 42% |
+| Price almost equal to the estimate | **0.54** | 0.00 (0.06) | 87% | 48% |
+| Several awards to one supplier at once | **0.29** | 0.01 (0.07) | 56% | 16% |
+| Awarded unusually fast | **0.25** | 0.04 (0.08) | 39% | 20% |
+| One supplier dominates | 0.70 | 0.38 (0.42) | 53% (10 of 19) | 1% |
+
+- **A high score can mislead.** "One supplier dominates" is so rare that even random flags score 0.38. The direct count in
+  the last two columns is the better evidence for it.
+- **Size plays a part.** Larger departments have more chances to get any flag, which explains some of the repeats.
+- **The cut-offs are my choice.** Looser or stricter ones change the list from 10,919 contracts to between 4,924 and 20,298.
+  The link also changes: for "awarded unusually fast" it nearly disappears (0.03) with a stricter cut-off, so that is the
+  weakest flag. The app shows every version I tried.
 
 ## Run it
 
@@ -63,10 +87,11 @@ about once a month and has few contracts after 2023.
 | `src/parse.py` | Turns them into one table |
 | `src/flags.py` | Cleans the table and adds the flags |
 | `src/validate.py` | Tests the flags against random ones |
+| `src/sensitivity.py` | Tests looser and stricter cut-offs |
 | `src/export_app_data.py` | Makes the small files the app uses |
 | `src/update.py` | Runs all of the above when there is new data |
 
-To run the tests: `pip install -r requirements-dev.txt`, then `pytest`.
+To run the checks: `pip install -r requirements-dev.txt`, then `ruff check .` and `pytest`.
 
 ## Limits
 

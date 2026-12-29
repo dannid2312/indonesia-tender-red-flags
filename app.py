@@ -31,6 +31,7 @@ def load(version):
         pd.read_parquet(DATA / "contracts.parquet"),
         pd.read_parquet(DATA / "summary.parquet"),
         pd.read_csv(DATA / "persistence.csv"),
+        pd.read_csv(DATA / "sensitivity.csv"),
     )
 
 
@@ -99,7 +100,7 @@ def reasons(row):
 
 source_text = (DATA / "source.json").read_text()
 source = json.loads(source_text)
-contracts, summary, persistence = load(source_text)
+contracts, summary, persistence, sensitivity = load(source_text)
 first, last = int(summary.year.min()), int(summary.year.max())
 
 with st.sidebar:
@@ -276,7 +277,7 @@ with trust:
         "If the flags were random, a department with many in 2014 to 2018 would be no more likely "
         f"to have many from 2019 onwards. I compared {persistence.departments.max():,} "
         "departments across the two periods, allowing for what they buy and when. A score of 0 "
-        "means no link and 1 means a perfect link."
+        "means no link and 1 means a perfect link. The random score is the average of 50 shuffles."
     )
     scores = persistence.melt("flag", ["score", "random"], "kind", "value")
     scores["kind"] = scores.kind.map({"score": "Real flags", "random": "Random flags"})
@@ -287,7 +288,8 @@ with trust:
         x="random:Q", x2="score:Q", y=axis
     )  # fmt: skip
     dots = alt.Chart(scores).mark_circle(size=150, opacity=1).encode(
-        x=alt.X("value:Q", title="Score", axis=alt.Axis(tickCount=5, format=".1f")),
+        x=alt.X("value:Q", title="Score", axis=alt.Axis(tickCount=5, format=".1f"),
+                scale=alt.Scale(domain=[-0.05, 0.8], nice=False)),
         y=axis,
         color=alt.Color("kind:N", title=None, legend=alt.Legend(orient="top"),
                         scale=alt.Scale(domain=["Real flags", "Random flags"],
@@ -296,25 +298,56 @@ with trust:
                  alt.Tooltip("value:Q", title="Score", format=".2f")],
     )  # fmt: skip
     st.altair_chart((gap + dots).properties(height=270), width="stretch")
-    with st.expander("Show the numbers"):
-        st.dataframe(
-            persistence[["flag", "score", "random"]],
-            hide_index=True,
-            column_config={
-                "flag": "Flag",
-                "score": st.column_config.NumberColumn("Real flags", format="%.2f"),
-                "random": st.column_config.NumberColumn("Random flags", format="%.2f"),
-            },
-        )
-    dominant = persistence.set_index("flag").random["One supplier dominates"]
+    st.markdown("**Did the same departments get the flag again?**")
+    repeats = persistence.assign(
+        again=persistence.had_it_again / persistence.had_it * 100,
+        others=persistence.others_later * 100,
+    )
+    st.dataframe(
+        repeats[["flag", "had_it", "again", "others"]],
+        hide_index=True,
+        column_config={
+            "flag": "Flag",
+            "had_it": st.column_config.NumberColumn("Departments with it by 2018",
+                                                    format="localized"),
+            "again": st.column_config.NumberColumn("Had it again later", format="%.0f%%"),
+            "others": st.column_config.NumberColumn("Other departments", format="%.0f%%"),
+        },
+    )
+    dominant = persistence.set_index("flag").loc["One supplier dominates"]
     st.markdown(
-        "- **The two price flags are the most reliable.** Departments keep the same pricing "
-        "pattern for years, far beyond chance.\n"
-        "- **The speed and clustering flags are weaker**, but still better than random.\n"
-        "- **Be careful with \"one supplier dominates\".** It is so rare that even random flags "
-        f"score {dominant:.2f}, so much of its high score means nothing.\n\n"
-        "This shows the flags find lasting habits. It does **not** show that those habits are "
-        "corrupt. That would need audit or court results to compare against."
+        "- **The two price flags are the most reliable.** They have the clearest gap between real "
+        "and random.\n"
+        f"- **\"One supplier dominates\" is rare but repeats.** Even random flags score "
+        f"{dominant.random:.2f} here, so its high score is misleading. The direct count is "
+        f"clearer: {dominant.had_it_again:.0f} of {dominant.had_it:.0f} departments had it again.\n"
+        "- **The speed flag is the weakest.** Its link nearly disappears with a stricter cut-off."
+        "\n\n"
+        "Larger departments have more chances to get any flag, which explains part of the repeats. "
+        "These tests show lasting habits. They do **not** show that the habits are corrupt. That "
+        "would need audit or court results to compare against."
+    )
+    st.subheader("What if the cut-offs were different?")
+    st.markdown(
+        "I chose the cut-offs, so I tested a looser and a stricter one for each flag. The list of "
+        f"contracts to check would range from {sensitivity.two_or_more.min():,} to "
+        f"{sensitivity.two_or_more.max():,}."
+    )
+    st.dataframe(
+        sensitivity.assign(share=sensitivity.share * 100)[
+            ["flag", "rule", "chosen", "share", "score", "two_or_more"]
+        ],
+        hide_index=True,
+        height=563,
+        column_config={
+            "flag": "Flag",
+            "rule": "Cut-off",
+            "chosen": st.column_config.CheckboxColumn("Used"),
+            "share": st.column_config.NumberColumn("Contracts flagged", format="%.1f%%"),
+            "score": st.column_config.NumberColumn("Score", format="%.2f"),
+            "two_or_more": st.column_config.NumberColumn("With two or more flags",
+                                                         format="localized"),  # fmt: skip
+        },
     )
 
 with method:

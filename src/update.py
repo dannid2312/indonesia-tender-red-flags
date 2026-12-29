@@ -12,6 +12,7 @@ import download
 import export_app_data
 import flags
 import parse
+import sensitivity
 import validate
 
 SOURCE = export_app_data.APP / "source.json"
@@ -39,6 +40,7 @@ def main():
             f"{current['contracts']:,}. The app keeps its current data."
         )
     validate.main()
+    sensitivity.main()
     export_app_data.main()
 
 

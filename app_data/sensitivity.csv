@@ -1,0 +1,16 @@
+flag,rule,chosen,share,score,two_or_more
+Price almost equal to the estimate,At least 99.0% of the estimate,False,0.248,0.66,16353
+Price almost equal to the estimate,At least 99.5% of the estimate,True,0.1306,0.54,10919
+Price almost equal to the estimate,At least 99.9% of the estimate,False,0.0251,0.31,4924
+Price far below the estimate,Under 90% of the estimate,False,0.2153,0.71,15082
+Price far below the estimate,Under 80% of the estimate,True,0.0668,0.59,10919
+Price far below the estimate,Under 70% of the estimate,False,0.0153,0.45,9256
+Awarded unusually fast,Fastest 5%,False,0.039,0.33,18038
+Awarded unusually fast,Fastest 2%,True,0.0123,0.25,10919
+Awarded unusually fast,Fastest 1%,False,0.0059,0.03,9152
+One supplier dominates,Over 40% of yearly spending,False,0.002,0.65,11326
+One supplier dominates,Over 50% of yearly spending,True,0.0012,0.7,10919
+One supplier dominates,Over 60% of yearly spending,False,0.0007,0.71,10730
+Several awards to one supplier at once,At least 3 within 14 days,False,0.0617,0.42,20298
+Several awards to one supplier at once,At least 4 within 14 days,True,0.0232,0.29,10919
+Several awards to one supplier at once,At least 5 within 14 days,False,0.0093,0.47,7168

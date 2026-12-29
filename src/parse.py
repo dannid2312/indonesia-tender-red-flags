@@ -28,7 +28,8 @@ def flatten(record):
         (p for p in record.get("parties") or [] if "buyer" in (p.get("roles") or [])), {}
     )
     unit = (buyer_party.get("additionalIdentifiers") or [{}])[0].get("legalName")
-    level = ((buyer_party.get("details") or {}).get("classifications") or [{}])[0].get("description")
+    details = buyer_party.get("details") or {}
+    level = (details.get("classifications") or [{}])[0].get("description")
     item = (tender.get("items") or [{}])[0]
     return {
         "ocid": record.get("ocid"),

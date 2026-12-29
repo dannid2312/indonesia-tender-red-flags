@@ -1,4 +1,12 @@
-"""Check whether the flags carry real information or are just noise."""
+"""Check whether the flags carry real information or are just noise.
+
+If a flag were noise, departments with many in 2014 to 2018 would be no more likely than others to
+have many from 2019 onwards. Two tests:
+
+1. Score: the rank correlation between the two periods, after allowing for what each department
+   buys and when. It is compared with the same score for flags dealt out at random.
+2. Repeats: of the departments with the flag in the first period, how many had it again?
+"""
 
 from pathlib import Path
 
@@ -8,74 +16,79 @@ import pandas as pd
 from flags import FLAGS
 
 ROOT = Path(__file__).resolve().parents[1]
-MIN_CONTRACTS = 20
+OUT = ROOT / "app_data" / "persistence.csv"
+MIN_CONTRACTS = 20  # in each period, for a department to be compared
+SPLIT_YEAR = 2019
+SHUFFLES = 50
 
 
-def excess(data, column):
-    """Flag rate above what is normal for the same category and year."""
-    normal = data.groupby(["category", "year"])[column].transform("mean")
-    return data[column] - normal
+class Departments:
+    """Contracts grouped by department and period, ready to score many flags quickly."""
+
+    def __init__(self, data):
+        units, names = pd.factorize(data["unit_key"])
+        self.cell = data.groupby(["category", "year"]).ngroup().to_numpy()
+        self.group = units * 2 + (data["year"] >= SPLIT_YEAR).to_numpy()
+        self.count = len(names)
+        self.size = self._sum(np.ones(len(data)))
+        self.kept = (self.size >= MIN_CONTRACTS).all(axis=1)
+
+    def _sum(self, values):
+        return np.bincount(self.group, values, 2 * self.count).reshape(-1, 2)
+
+    def score(self, flag):
+        """Rank correlation between the periods of the flag rate above what is normal."""
+        flag = np.asarray(flag, dtype=float)
+        normal = np.bincount(self.cell, flag) / np.bincount(self.cell)
+        extra = (self._sum(flag) - self._sum(normal[self.cell]))[self.kept] / self.size[self.kept]
+        return pd.Series(extra[:, 0]).corr(pd.Series(extra[:, 1]), method="spearman")
+
+    def repeats(self, flag):
+        """Return departments with the flag early, how many repeated, and the rate for the rest."""
+        early, late = (self._sum(np.asarray(flag, dtype=float))[self.kept] > 0).T
+        return int(early.sum()), int((early & late).sum()), float(late[~early].mean())
+
+    def shuffles(self, times, seed=0):
+        """Yield random orders that only swap contracts of the same category and year."""
+        rng = np.random.default_rng(seed)
+        position = np.lexsort((np.arange(len(self.cell)), self.cell))
+        for _ in range(times):
+            order = np.empty(len(self.cell), dtype=np.int64)
+            order[position] = np.lexsort((rng.random(len(self.cell)), self.cell))
+            yield order
 
 
-def persistence(data, column):
-    """Do departments with a high rate in 2014-2018 still have one in 2019-2023?"""
-    known = data[data["unit_known"]]
-    frame = pd.DataFrame(
-        {
-            "unit": known["unit_key"],
-            "late": known["year"] >= 2019,
-            "excess": excess(known, column),
-        }
-    )
-    table = frame.groupby(["unit", "late"])["excess"].agg(["mean", "size"]).unstack()
-    table = table[(table["size"] >= MIN_CONTRACTS).all(axis=1)]
-    return table["mean"].corr(method="spearman").iloc[0, 1], len(table)
-
-
-def shuffled(data, column, seed=0):
-    """The same flags dealt out at random within each category and year."""
-    order = np.random.default_rng(seed).random(len(data))
-    cell = data.groupby(["category", "year"]).ngroup().to_numpy()
-    original = np.lexsort((np.arange(len(data)), cell))
-    mixed = np.lexsort((order, cell))
-    values = np.empty(len(data), dtype=bool)
-    values[original] = data[column].to_numpy()[mixed]
-    return data.assign(**{column: values})
-
-
-def lift(data, first, second):
-    """How much more often two flags meet than expected within a category and year."""
-    cells = data.groupby(["category", "year"])
-    expected = (cells[first].mean() * cells[second].mean() * cells.size()).sum()
-    actual = int((data[first] & data[second]).sum())
-    return actual / expected if expected else np.nan, actual
+def compare(data):
+    """Score every flag against random flags."""
+    known = data[data["unit_known"]].reset_index(drop=True)
+    departments = Departments(known)
+    flags = {column: known[column].to_numpy() for column in FLAGS}
+    random = {column: [] for column in FLAGS}
+    for order in departments.shuffles(SHUFFLES):
+        for column, flag in flags.items():
+            random[column].append(departments.score(flag[order]))
+    rows = []
+    for column, label in FLAGS.items():
+        early, repeated, others = departments.repeats(flags[column])
+        rows.append(
+            {
+                "flag": label,
+                "score": round(departments.score(flags[column]), 2),
+                "random": round(np.mean(random[column]), 2),
+                "random_high": round(max(random[column]), 2),
+                "had_it": early,
+                "had_it_again": repeated,
+                "others_later": round(others, 3),
+                "departments": int(departments.kept.sum()),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def main():
-    data = pd.read_parquet(ROOT / "data" / "flagged.parquet")
-    known = data[data["unit_known"]].reset_index(drop=True)
-    print("Persistence by department (rank correlation)")
-    print("'Shuffled' is what the same calculation gives when the flags are random.\n")
-    print(f"  {'':42}{'Real':>6}{'Shuffled':>11}")
-    rows = []
-    for column, label in FLAGS.items():
-        real, units = persistence(known, column)
-        random, _ = persistence(shuffled(known, column), column)
-        print(f"  {label:42}{real:>6.2f}{random:>11.2f}")
-        rows.append({"flag": label, "score": real, "random": random, "departments": units})
-    pd.DataFrame(rows).round(2).to_csv(ROOT / "app_data" / "persistence.csv", index=False)
-    print(f"\n  {units:,} departments with at least {MIN_CONTRACTS} contracts in each period")
-    print("\nFlags that meet more often than expected (1.0 = chance)")
-    for first, second in [
-        ("near_estimate", "dominant_supplier"),
-        ("near_estimate", "fast_award"),
-        ("near_estimate", "award_cluster"),
-        ("low_price", "fast_award"),
-        ("low_price", "dominant_supplier"),
-        ("low_price", "award_cluster"),
-    ]:
-        value, count = lift(data, first, second)
-        print(f"  {FLAGS[first]} + {FLAGS[second].lower()}: {value:.2f}  ({count:,} contracts)")
+    result = compare(pd.read_parquet(ROOT / "data" / "flagged.parquet"))
+    result.to_csv(OUT, index=False)
+    print(result.to_string(index=False))
 
 
 if __name__ == "__main__":

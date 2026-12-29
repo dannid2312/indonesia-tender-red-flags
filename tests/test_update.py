@@ -23,6 +23,7 @@ def pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(download, "download", lambda versions: ran.append("download"))
     monkeypatch.setattr(update.parse, "main", lambda: ran.append("parse"))
     monkeypatch.setattr(update.validate, "main", lambda: ran.append("validate"))
+    monkeypatch.setattr(update.sensitivity, "main", lambda: ran.append("sensitivity"))
     monkeypatch.setattr(export_app_data, "main", lambda: ran.append("export"))
     monkeypatch.setattr("sys.argv", ["update.py"])
 
@@ -43,7 +44,7 @@ def test_nothing_runs_when_the_data_is_unchanged(pipeline):
 
 def test_new_data_rebuilds_the_app(pipeline):
     pipeline(NEW, contracts=101)
-    assert pipeline.ran == ["download", "parse", "validate", "export"]
+    assert pipeline.ran == ["download", "parse", "validate", "sensitivity", "export"]
 
 
 def test_a_large_loss_of_data_is_not_published(pipeline):
